@@ -1,0 +1,14 @@
+services:
+  web:
+    build:
+      target: development
+    environment:
+      VITE_API_PROXY_TARGET: http://api:8000
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /app
+      - frontend-node-modules:/app/node_modules
+
+volumes:
+  frontend-node-modules:

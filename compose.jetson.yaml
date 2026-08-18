@@ -1,0 +1,17 @@
+# GPU override for NVIDIA Jetson AGX Orin running JetPack 5.1.2 / L4T R35.4.1.
+# Use together with compose.yaml; do not use this file on an x86 host.
+services:
+  api:
+    image: ${JETSON_API_IMAGE:-construction-intelligence-api:jetson-r35.4.1}
+    build:
+      context: .
+      dockerfile: docker/api.jetson.Dockerfile
+      target: runtime
+      args:
+        JETPACK_IMAGE: ${JETPACK_IMAGE:-nvcr.io/nvidia/l4t-jetpack:r35.4.1}
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      LLM_N_GPU_LAYERS: ${LLM_N_GPU_LAYERS:--1}
+      LLM_VERBOSE: ${LLM_VERBOSE:-1}

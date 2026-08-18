@@ -1,0 +1,113 @@
+name: ${COMPOSE_PROJECT_NAME:-construction-intelligence}
+
+services:
+  api:
+    image: ${API_IMAGE:-construction-intelligence-api:local}
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+      target: runtime
+    init: true
+    restart: unless-stopped
+    environment:
+      LLM_CONTEXT_SIZE: ${LLM_CONTEXT_SIZE:-4096}
+      LLM_BATCH_SIZE: ${LLM_BATCH_SIZE:-1024}
+      LLM_UBATCH_SIZE: ${LLM_UBATCH_SIZE:-1024}
+      LLM_THREADS: ${LLM_THREADS:-4}
+      LLM_BATCH_THREADS: ${LLM_BATCH_THREADS:-4}
+      LLM_N_GPU_LAYERS: "0"
+    cpus: ${API_CPUS:-4.0}
+    mem_limit: ${API_MEMORY_LIMIT:-8g}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - type: bind
+        source: ${LLM_MODEL_PATH:-./models/gemma-3n-E2B-it-GGUF/gemma-3n-E2B-it-Q8_0.gguf}
+        target: /opt/models/gemma-3n-E2B-it-Q8_0.gguf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PRICE_ARTIFACTS_PATH:-./prediction/artifacts}
+        target: /opt/artifacts/prediction
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ORCHESTRATOR_ARTIFACTS_PATH:-./orchestrator/artifacts}
+        target: /opt/artifacts/orchestrator
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MARKET_DATA_PATH:-./data/market}
+        target: /opt/data/market
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, urllib.request;
+          data = json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2));
+          raise SystemExit(0 if data.get('status') == 'ready' else 1)
+      interval: 15s
+      timeout: 5s
+      start_period: ${API_START_PERIOD:-15m}
+      retries: 5
+    stop_grace_period: 30s
+
+  web:
+    image: ${WEB_IMAGE:-construction-intelligence-web:local}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: production
+    init: true
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+  model-downloader:
+    profiles: [setup]
+    image: ${API_IMAGE:-construction-intelligence-api:local}
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+      target: runtime
+    entrypoint: []
+    command: ["python", "/app/model_tools/download_model.py"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: "0"
+      TRANSFORMERS_OFFLINE: "0"
+      HF_HOME: /tmp/huggingface
+      MODELS_DIR: /opt/models
+    volumes:
+      - type: bind
+        source: ${MODELS_DIR:-./models}
+        target: /opt/models
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    security_opt:
+      - no-new-privileges:true
